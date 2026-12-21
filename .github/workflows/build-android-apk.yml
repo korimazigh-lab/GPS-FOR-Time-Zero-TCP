@@ -38,7 +38,6 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
 
           root = Path(".")
           variables = root / "android/variables.gradle"
@@ -49,31 +48,29 @@ jobs:
 
           manifest = root / "android/app/src/main/AndroidManifest.xml"
           text = manifest.read_text()
-          text = re.sub(r'^\\s*<uses-permission android:name="android\\.permission\\.ACCESS_LOCAL_NETWORK" />\\s*\\n', '', text, flags=re.M)
+          text = text.replace('    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />\\n', "")
           manifest.write_text(text)
 
           plugin = root / "android/app/src/main/java/app/floot/uf7d22e6cfc144ab888b06af0a5815f62/TcpServerPlugin.java"
           text = plugin.read_text()
-          text = re.sub(r'^\\s*@Permission\\(alias = "accessLocalNetwork",.*?\\n', '', text, flags=re.M)
-          text = re.sub(
-              r'\\s*if \\(Build\\.VERSION\\.SDK_INT >= 37 && getPermissionState\\("accessLocalNetwork"\\) != PermissionState\\.GRANTED\\) \\{.*?\\n\\s*\\}',
-              '',
-              text,
-              count=1,
-              flags=re.S,
-          )
-          text = re.sub(
-              r'\\s*@PermissionCallback\\s*\\n\\s*private void startServerLocalNetworkPermissionCallback\\(PluginCall call\\) \\{.*?\\n\\s*\\}',
-              '',
-              text,
-              count=1,
-              flags=re.S,
-          )
+          text = text.replace('        @Permission(alias = "accessLocalNetwork", strings = { Manifest.permission.ACCESS_LOCAL_NETWORK }),\\n', "")
+          permission_check = '''        if (Build.VERSION.SDK_INT >= 37 && getPermissionState("accessLocalNetwork") != PermissionState.GRANTED) {
+                    requestPermissionForAlias("accessLocalNetwork", call, "startServerLocalNetworkPermissionCallback");
+                    return;
+                }
+          '''
+          text = text.replace(permission_check, "")
+          callback_start = text.find("    @PermissionCallback\\n    private void startServerLocalNetworkPermissionCallback")
+          if callback_start >= 0:
+              callback_end = text.find("    @PermissionCallback\\n    private void startServerNearbyWifiPermissionCallback", callback_start)
+              if callback_end < 0:
+                  raise SystemExit("Could not locate next permission callback")
+              text = text[:callback_start] + text[callback_end:]
           plugin.write_text(text)
 
           if "ACCESS_LOCAL_NETWORK" in manifest.read_text() or "ACCESS_LOCAL_NETWORK" in plugin.read_text() or "accessLocalNetwork" in plugin.read_text():
-              raise SystemExit("Android 17 local-network permission references remain after compatibility patch")
-          print("Configured compileSdk/targetSdk 36 and removed API-37-only permission references.")
+              raise SystemExit("Android 17-only permission references remain")
+          print("Configured Android SDK 36 compatibility.")
           PY
 
       - name: Set up Java 21
