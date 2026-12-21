@@ -47,28 +47,36 @@ jobs:
           variables.write_text(text)
 
           manifest = root / "android/app/src/main/AndroidManifest.xml"
-          text = manifest.read_text()
-          text = text.replace('    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />\\n', "")
-          manifest.write_text(text)
+          lines = manifest.read_text().splitlines()
+          lines = [line for line in lines if "ACCESS_LOCAL_NETWORK" not in line]
+          manifest.write_text("\\n".join(lines) + "\\n")
 
           plugin = root / "android/app/src/main/java/app/floot/uf7d22e6cfc144ab888b06af0a5815f62/TcpServerPlugin.java"
-          text = plugin.read_text()
-          text = text.replace('        @Permission(alias = "accessLocalNetwork", strings = { Manifest.permission.ACCESS_LOCAL_NETWORK }),\\n', "")
-          permission_check = '''        if (Build.VERSION.SDK_INT >= 37 && getPermissionState("accessLocalNetwork") != PermissionState.GRANTED) {
-                    requestPermissionForAlias("accessLocalNetwork", call, "startServerLocalNetworkPermissionCallback");
-                    return;
-                }
-          '''
-          text = text.replace(permission_check, "")
-          callback_start = text.find("    @PermissionCallback\\n    private void startServerLocalNetworkPermissionCallback")
-          if callback_start >= 0:
-              callback_end = text.find("    @PermissionCallback\\n    private void startServerNearbyWifiPermissionCallback", callback_start)
-              if callback_end < 0:
-                  raise SystemExit("Could not locate next permission callback")
-              text = text[:callback_start] + text[callback_end:]
-          plugin.write_text(text)
+          lines = plugin.read_text().splitlines()
+          lines = [line for line in lines if 'alias = "accessLocalNetwork"' not in line]
 
-          if "ACCESS_LOCAL_NETWORK" in manifest.read_text() or "ACCESS_LOCAL_NETWORK" in plugin.read_text() or "accessLocalNetwork" in plugin.read_text():
+          start = next((i for i, line in enumerate(lines) if 'if (Build.VERSION.SDK_INT >= 37 && getPermissionState("accessLocalNetwork")' in line), None)
+          if start is not None:
+              end = next((i for i in range(start, len(lines)) if lines[i].strip() == "}"), None)
+              if end is None:
+                  raise SystemExit("Could not find end of API 37 permission check")
+              del lines[start:end + 1]
+
+          callback = next((i for i, line in enumerate(lines) if "private void startServerLocalNetworkPermissionCallback" in line), None)
+          if callback is not None:
+              start = callback - 1
+              while start >= 0 and "@PermissionCallback" not in lines[start]:
+                  start -= 1
+              if start < 0:
+                  raise SystemExit("Could not find local-network permission callback annotation")
+              end = next((i for i in range(callback, len(lines)) if "@PermissionCallback" in lines[i]), None)
+              if end is None:
+                  raise SystemExit("Could not find next permission callback")
+              del lines[start:end]
+
+          plugin.write_text("\\n".join(lines) + "\\n")
+
+          if any("ACCESS_LOCAL_NETWORK" in line or "accessLocalNetwork" in line for line in manifest.read_text().splitlines() + plugin.read_text().splitlines()):
               raise SystemExit("Android 17-only permission references remain")
           print("Configured Android SDK 36 compatibility.")
           PY
