@@ -59,7 +59,7 @@ jobs:
       - name: Install Android SDK 37 and Build Tools 36
         run: |
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-37" "build-tools;36.0.0"
+          sdkmanager --channel=3 "platforms;android-37" "build-tools;37.0.0"
 
       - name: Install project dependencies
         working-directory: project/GPS_FOR_Time_Zero_TCP_source
