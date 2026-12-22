@@ -114,7 +114,7 @@ jobs:
           print(f"Restored Java source formatting ({source.count(chr(10))} lines).")
           PY
 
-      - name: Adapt Android 17 local-network permission for stable SDK 36
+      - name: Keep Android target SDK 36 while compiling against SDK 37
         working-directory: project/GPS_FOR_Time_Zero_TCP_source
         run: |
           python3 - <<'PY'
@@ -124,8 +124,8 @@ jobs:
           variables = root / "android/variables.gradle"
           text = variables.read_text()
           import re
-          text = re.sub(r"compileSdkVersion\\s*=\\s*\\d+", "compileSdkVersion = 37", text)
-          text = re.sub(r"targetSdkVersion\\s*=\\s*\\d+", "targetSdkVersion = 36", text)
+          text = re.sub(r"compileSdkVersion\s*=\s*\d+", "compileSdkVersion = 37", text)
+          text = re.sub(r"targetSdkVersion\s*=\s*\d+", "targetSdkVersion = 36", text)
           variables.write_text(text)
 
           manifest = root / "android/app/src/main/AndroidManifest.xml"
