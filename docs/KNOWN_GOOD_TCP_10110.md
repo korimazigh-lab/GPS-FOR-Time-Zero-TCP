@@ -1,0 +1,44 @@
+# Known-good checkpoint — TCP / NMEA 0183 / port 10110
+
+**Checkpoint date:** 2026-12-22  
+**Status:** User-confirmed working connection with MaxSea TimeZero.
+
+## Restore this exact working code
+
+Use the branch:
+
+`stable/tcp-10110-working-2026-12-22`
+
+The branch points to tested app commit:
+
+`d9275b3ed13a49e5b13bc71560ce29e9997ad131`
+
+Do not delete or rewrite this branch when experimenting on `main`. Create future changes on `main` or another branch, and keep this branch as the known-good rollback point.
+
+## Working connection settings
+
+- Phone app: GPS FOR TimeZero — TCP build.
+- Link: phone and Windows PC connected to the same Wi-Fi network / phone hotspot.
+- Transport: TCP.
+- Protocol: NMEA 0183.
+- Port: **10110** on both the phone app and MaxSea.
+- Phone IP: use the live IP displayed by the app; it can change when the hotspot/network changes.
+- MaxSea: TimeZero 4.0.2, Connection Wizard, Distant IP Address = phone IP, Distant IP Port = 10110.
+
+Start the phone app's TCP/NMEA sharing first, then connect from MaxSea. A successful TCP handshake alone is not enough: confirm that NMEA sentences are arriving and that MaxSea recognizes GPS data.
+
+## Verified GitHub build
+
+- Workflow run: [Build GPS FOR Time Zero APK — run 20](https://github.com/korimazigh-lab/GPS-FOR-Time-Zero-TCP/actions/runs/51157083500)
+- Run result: success.
+- APK artifact: `GPS-FOR-Time-Zero-TCP-debug-APK`.
+- Artifact ID: `17590115849`.
+- Artifact archive contains `app-debug.apk`.
+- GitHub Actions artifact retention ends **2027-01-21 20:06 UTC**. Download and keep a local copy of the APK; the stable source branch does not expire with the artifact.
+
+## Important
+
+- The APK was confirmed working by the user on the real phone / MaxSea setup. This is stronger than a build-only check, but it is not a guarantee for different phones, networks, or MaxSea configurations.
+- The phone IP is dynamic. Do not hard-code the example address from a previous session.
+- Keep the original UDP source archive separately as a backup.
+- This checkpoint is a debug APK/source snapshot, not a Play Store release.
