@@ -299,7 +299,7 @@ jobs:
           if len(indices) != 1:
               raise SystemExit(f"Expected one capacitor-android projectDir line, found {len(indices)}")
           lines[indices[0]] = "project(':capacitor-android').projectDir = new File('" + rel + "')"
-          settings.write_text("\\n".join(lines) + "\\n")
+          settings.write_text("\n".join(lines) + "\n")
           print("Capacitor Android Gradle path updated to:", rel)
           PY
       - name: Build standalone APK
