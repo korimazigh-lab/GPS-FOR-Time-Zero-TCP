@@ -130,7 +130,7 @@ jobs:
           manifest = root / "android/app/src/main/AndroidManifest.xml"
           lines = manifest.read_text().splitlines()
           lines = [line for line in lines if "ACCESS_LOCAL_NETWORK" not in line]
-          manifest.write_text("\\n".join(lines) + "\\n")
+          manifest.write_text(chr(10).join(lines) + chr(10))
 
           plugin = root / "android/app/src/main/java/app/floot/uf7d22e6cfc144ab888b06af0a5815f62/TcpServerPlugin.java"
           lines = plugin.read_text().splitlines()
@@ -155,7 +155,7 @@ jobs:
                   raise SystemExit("Could not find next permission callback")
               del lines[start:end]
 
-          plugin.write_text("\\n".join(lines) + "\\n")
+          plugin.write_text(chr(10).join(lines) + chr(10))
 
           if any("ACCESS_LOCAL_NETWORK" in line or "accessLocalNetwork" in line for line in manifest.read_text().splitlines() + plugin.read_text().splitlines()):
               raise SystemExit("Android 17-only permission references remain")
