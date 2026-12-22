@@ -133,7 +133,17 @@ jobs:
               h=f.read_text(errors="replace")
               h=re.sub(r'<link\b[^>]*rel=["\']icon["\'][^>]*href=["\']https?://(?:www\.)?floot\.com/[^"\']*["\'][^>]*>',"",h,flags=re.I)
               h=re.sub(r'<a\b[^>]*id=["\']__Floot-madewithFloot["\'][^>]*>.*?</a>',"",h,flags=re.I|re.S)
+              h=h.replace("data-floot-head","data-gps-head")
+              h=re.sub(r'<script>\s*window\.__FLOOT_CSS_ORDER__=.*?</script>',"",h,flags=re.I|re.S)
+              h=re.sub(r'<script>\s*window\.flootAnalytics=.*?window\.Tinybird=.*?</script>',"",h,flags=re.I|re.S)
               f.write_text(h)
+
+          server_bundle=root/"android/app/src/main/assets/public/server/server-_index.mjs"
+          if server_bundle.exists():
+              t=server_bundle.read_text(errors="replace")
+              t=t.replace("data-floot-head","data-gps-head")
+              t=t.replace("__flootHeadPageMounted","__gpsHeadPageMounted")
+              server_bundle.write_text(t)
 
           public=root/"android/app/src/main/assets/public"
           worker=public/"floot-push-sw.js"
