@@ -142,6 +142,71 @@ jobs:
           print("\n".join(report))
           PY
 
+      - name: Collect relevant configuration and native integration code
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root = Path("project/GPS_FOR_Time_Zero_TCP_source")
+          selected = [
+              "package.json",
+              "capacitor.config.json",
+              "android/settings.gradle",
+              "android/build.gradle",
+              "android/variables.gradle",
+              "android/app/build.gradle",
+              "android/app/src/main/AndroidManifest.xml",
+              "android/app/src/main/assets/capacitor.config.json",
+              "android/app/src/main/res/values/strings.xml",
+              "android/app/src/main/java/app/floot/uf7d22e6cfc144ab888b06af0a5815f62/MainActivity.java",
+              "android/app/src/main/java/app/floot/uf7d22e6cfc144ab888b06af0a5815f62/FlootLinkRouterActivity.java",
+              "android/app/src/main/java/app/floot/uf7d22e6cfc144ab888b06af0a5815f62/TcpServerPlugin.java",
+          ]
+          out = ["Detailed Floot cleanup inspection", "Sensitive values are redacted.", ""]
+          for rel in selected:
+              p = root / rel
+              if not p.is_file():
+                  continue
+              data = p.read_text(errors="replace")
+              if len(data) > 30000:
+                  data = data[:30000] + "\n[TRUNCATED]\n"
+              data = re.sub(
+                  r'(?im)^(\s*[A-Za-z0-9_.-]*(?:token|secret|password|api[_-]?key)[A-Za-z0-9_.-]*\s*[:=]\s*).+        uses: actions/upload-artifact@v4
+        with:
+          name: floot-source-audit-report
+          path: floot-audit-report.txt
+          retention-days: 30
+,
+                  r'\1[REDACTED]',
+                  data
+              )
+              out += [f"===== {rel} =====", data, ""]
+
+          bundle = root / "android/app/src/main/assets/public/_assets/app-ZUzA1wnh.js"
+          if bundle.exists():
+              data = bundle.read_text(errors="ignore")
+              out += ["===== App bundle references (minified; excerpts only) ====="]
+              for term in ["FlootSystemBars", "FlootDevAccess", "flootNavigationGuard", "flootNativeHead"]:
+                  pos = 0
+                  count = 0
+                  while count < 6:
+                      pos = data.find(term, pos)
+                      if pos < 0:
+                          break
+                      out.append(f"{term}: ...{data[max(0,pos-180):pos+len(term)+260]}...")
+                      pos += len(term)
+                      count += 1
+
+          Path("floot-cleanup-details.txt").write_text("\n".join(out), encoding="utf-8")
+          print("Created focused native/config source report.")
+          PY
+      - name: Upload detailed cleanup inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: floot-cleanup-details
+          path: floot-cleanup-details.txt
+          retention-days: 30
+
       - name: Save audit report
         uses: actions/upload-artifact@v4
         with:
