@@ -283,6 +283,25 @@ jobs:
       - name: Install dependencies
         working-directory: project/GPS_FOR_Time_Zero_TCP_source
         run: pnpm install --frozen-lockfile
+      - name: Refresh Capacitor Android project path after removing patch
+        working-directory: project/GPS_FOR_Time_Zero_TCP_source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          candidates = list(Path("node_modules/.pnpm").glob("@capacitor+android@9.2.0*/node_modules/@capacitor/android/capacitor"))
+          if len(candidates) != 1 or not candidates[0].is_dir():
+              raise SystemExit(f"Expected one clean Capacitor Android package, found: {candidates}")
+          rel = os.path.relpath(candidates[0], Path("android")).replace("\\\\", "/")
+          settings = Path("android/capacitor.settings.gradle")
+          lines = settings.read_text().splitlines()
+          indices = [i for i, line in enumerate(lines) if "capacitor-android" in line and "projectDir" in line]
+          if len(indices) != 1:
+              raise SystemExit(f"Expected one capacitor-android projectDir line, found {len(indices)}")
+          lines[indices[0]] = "project(':capacitor-android').projectDir = new File('" + rel + "')"
+          settings.write_text("\\n".join(lines) + "\\n")
+          print("Capacitor Android Gradle path updated to:", rel)
+          PY
       - name: Build standalone APK
         working-directory: project/GPS_FOR_Time_Zero_TCP_source/android
         run: |
