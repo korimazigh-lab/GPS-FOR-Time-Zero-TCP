@@ -163,6 +163,29 @@ jobs:
           print("Configured Android SDK 36 compatibility.")
           PY
 
+      - name: Fix TCP startup JavaScript and validate bundles
+        working-directory: project/GPS_FOR_Time_Zero_TCP_source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          needle = '),`wakeLock`in navigator)try{'
+          replacement = ');if(`wakeLock`in navigator)try{'
+          paths = [
+              Path("android/app/src/main/assets/public/_assets/_index-B5V5pZA1.js"),
+              Path("android/app/src/main/assets/public/client/_assets/_index-B5V5pZA1.js"),
+          ]
+          for path in paths:
+              text = path.read_text()
+              count = text.count(needle)
+              if count != 1:
+                  raise SystemExit(f"{path}: expected one malformed TCP wake-lock expression, found {count}")
+              path.write_text(text.replace(needle, replacement, 1))
+              print(f"Fixed {path}")
+          PY
+          node --check android/app/src/main/assets/public/_assets/_index-B5V5pZA1.js
+          node --check android/app/src/main/assets/public/client/_assets/_index-B5V5pZA1.js
+
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
