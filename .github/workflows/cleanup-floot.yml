@@ -336,6 +336,7 @@ jobs:
               s = s.replace("__flootHeadPageMounted", "__gpsHeadPageMounted")
               s = s.replace("flootNavigationGuard", "gpsNavigationGuard")
               s = s.replace("__floot_chunk_reload_at", "__gps_chunk_reload_at")
+              s = s.replace("__flootPreloadRoute", "__gpsPreloadRoute")
               s = s.replace("[floot]", "[gps-app]")
               path.write_text(s)
               print("Cleaned Floot runtime from", path)
@@ -349,7 +350,7 @@ jobs:
 
           for path in files:
               s = path.read_text()
-              for token in ["sandbox.floot.app", "__combini_dev_token", "x-combini-dev-token", "__flootBindTime", "window.__FLOOT_CSS_ORDER__", "__flootNavigationGuard"]:
+              for token in ["sandbox.floot.app", "__combini_dev_token", "x-combini-dev-token", "__flootBindTime", "window.__FLOOT_CSS_ORDER__", "__flootNavigationGuard", "__flootPreloadRoute"]:
                   if token in s:
                       raise SystemExit("Residual Floot runtime marker " + token + " in " + str(path))
           PY
