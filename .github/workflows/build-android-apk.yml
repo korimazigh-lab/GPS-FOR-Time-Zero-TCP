@@ -33,6 +33,240 @@ jobs:
           test -f project/GPS_FOR_Time_Zero_TCP_source/package.json
           test -f project/GPS_FOR_Time_Zero_TCP_source/android/gradlew
 
+      - name: Inspect transport implementation before diagnostics patch
+        working-directory: project/GPS_FOR_Time_Zero_TCP_source
+        run: |
+          echo "=== TCP PLUGIN SOURCE ==="
+          sed -n '1,260p' android/app/src/main/java/app/floot/uf7d22e6cfc144ab888b06af0a5815f62/TcpServerPlugin.java
+          echo "=== APP SOURCE FILES ==="
+          find . -maxdepth 4 -type f | grep -E '\.(tsx|ts|jsx|js)        working-directory: project/GPS_FOR_Time_Zero_TCP_source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          plugin = Path("android/app/src/main/java/app/floot/uf7d22e6cfc144ab888b06af0a5815f62/TcpServerPlugin.java")
+          source = plugin.read_text()
+          if source.count("\\n") > 20 and source.count("\n") < 5:
+              out = []
+              i = 0
+              quote = None
+              line_comment = False
+              block_comment = False
+              while i < len(source):
+                  if line_comment:
+                      if source.startswith("\\n", i):
+                          out.append("\n")
+                          i += 2
+                          line_comment = False
+                          continue
+                      ch = source[i]
+                      out.append(ch)
+                      if ch == "\n":
+                          line_comment = False
+                      i += 1
+                      continue
+                  if block_comment:
+                      if source.startswith("\\n", i):
+                          out.append("\n")
+                          i += 2
+                          continue
+                      if source.startswith("*/", i):
+                          out.append("*/")
+                          i += 2
+                          block_comment = False
+                          continue
+                      out.append(source[i])
+                      i += 1
+                      continue
+                  if quote is not None:
+                      ch = source[i]
+                      if ch == "\\\\" and i + 1 < len(source):
+                          out.append(source[i:i+2])
+                          i += 2
+                          continue
+                      out.append(ch)
+                      if ch == quote:
+                          quote = None
+                      i += 1
+                      continue
+                  if source.startswith("//", i):
+                      out.append("//")
+                      i += 2
+                      line_comment = True
+                      continue
+                  if source.startswith("/*", i):
+                      out.append("/*")
+                      i += 2
+                      block_comment = True
+                      continue
+                  if source[i] in ('"', "'"):
+                      quote = source[i]
+                      out.append(source[i])
+                      i += 1
+                      continue
+                  if source.startswith("\\n", i):
+                      out.append("\n")
+                      i += 2
+                      continue
+                  out.append(source[i])
+                  i += 1
+              source = "".join(out)
+              plugin.write_text(source)
+          if source.count("\n") < 100:
+              raise SystemExit(f"Java source still has too few real line breaks: {source.count(chr(10))}")
+          if "package app.floot.uf7d22e6cfc144ab888b06af0a5815f62;" not in source:
+              raise SystemExit("Java package declaration missing after line-break restoration")
+          print(f"Restored Java source formatting ({source.count(chr(10))} lines).")
+          PY
+
+      - name: Keep Android target SDK 36 while compiling against SDK 37
+        working-directory: project/GPS_FOR_Time_Zero_TCP_source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path(".")
+          variables = root / "android/variables.gradle"
+          text = variables.read_text()
+          import re
+          text = re.sub(r"compileSdkVersion\s*=\s*\d+", "compileSdkVersion = 37", text)
+          text = re.sub(r"targetSdkVersion\s*=\s*\d+", "targetSdkVersion = 36", text)
+          variables.write_text(text)
+
+          manifest = root / "android/app/src/main/AndroidManifest.xml"
+          lines = manifest.read_text().splitlines()
+          lines = [line for line in lines if "ACCESS_LOCAL_NETWORK" not in line]
+          manifest.write_text(chr(10).join(lines) + chr(10))
+
+          plugin = root / "android/app/src/main/java/app/floot/uf7d22e6cfc144ab888b06af0a5815f62/TcpServerPlugin.java"
+          lines = plugin.read_text().splitlines()
+          lines = [line for line in lines if 'alias = "accessLocalNetwork"' not in line]
+
+          start = next((i for i, line in enumerate(lines) if 'if (Build.VERSION.SDK_INT >= 37 && getPermissionState("accessLocalNetwork")' in line), None)
+          if start is not None:
+              end = next((i for i in range(start, len(lines)) if lines[i].strip() == "}"), None)
+              if end is None:
+                  raise SystemExit("Could not find end of API 37 permission check")
+              del lines[start:end + 1]
+
+          callback = next((i for i, line in enumerate(lines) if "private void startServerLocalNetworkPermissionCallback" in line), None)
+          if callback is not None:
+              start = callback - 1
+              while start >= 0 and "@PermissionCallback" not in lines[start]:
+                  start -= 1
+              if start < 0:
+                  raise SystemExit("Could not find local-network permission callback annotation")
+              end = next((i for i in range(callback, len(lines)) if "@PermissionCallback" in lines[i]), None)
+              if end is None:
+                  raise SystemExit("Could not find next permission callback")
+              del lines[start:end]
+
+          plugin.write_text(chr(10).join(lines) + chr(10))
+
+          if any("ACCESS_LOCAL_NETWORK" in line or "accessLocalNetwork" in line for line in manifest.read_text().splitlines() + plugin.read_text().splitlines()):
+              raise SystemExit("Android 17-only permission references remain")
+          print("Configured Android SDK 36 compatibility.")
+          PY
+
+      - name: Fix TCP startup JavaScript and validate bundles
+        working-directory: project/GPS_FOR_Time_Zero_TCP_source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          needle = '),`wakeLock`in navigator)try{'
+          replacement = ');if(`wakeLock`in navigator)try{'
+          paths = [
+              Path("android/app/src/main/assets/public/_assets/_index-B5V5pZA1.js"),
+              Path("android/app/src/main/assets/public/client/_assets/_index-B5V5pZA1.js"),
+          ]
+          for path in paths:
+              text = path.read_text()
+              count = text.count(needle)
+              if count != 1:
+                  raise SystemExit(f"{path}: expected one malformed TCP wake-lock expression, found {count}")
+              path.write_text(text.replace(needle, replacement, 1))
+              print(f"Fixed {path}")
+          PY
+          node --check android/app/src/main/assets/public/_assets/_index-B5V5pZA1.js
+          node --check android/app/src/main/assets/public/client/_assets/_index-B5V5pZA1.js
+
+      - name: Tune GPS updates for continuous NMEA output
+        working-directory: project/GPS_FOR_Time_Zero_TCP_source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          paths = [
+              Path("android/app/src/main/assets/public/_assets/_index-B5V5pZA1.js"),
+              Path("android/app/src/main/assets/public/client/_assets/_index-B5V5pZA1.js"),
+          ]
+          old_watch = 'b.watchPosition({enableHighAccuracy:!0,timeout:25e3,maximumAge:0}'
+          new_watch = 'b.watchPosition({enableHighAccuracy:!0,timeout:5e3,interval:1e3,minimumUpdateInterval:1e3,maximumAge:0}'
+          old_age = 'Date.now()-e.timestamp<=5e3'
+          new_age = 'Date.now()-e.timestamp<=15e3'
+
+          for path in paths:
+              text = path.read_text()
+              if text.count(old_watch) != 1:
+                  raise SystemExit(f"{path}: expected exactly one GPS watch options block")
+              if text.count(old_age) != 1:
+                  raise SystemExit(f"{path}: expected exactly one stale GPS threshold")
+              text = text.replace(old_watch, new_watch, 1)
+              text = text.replace(old_age, new_age, 1)
+              path.write_text(text)
+              print(f"Configured faster GPS updates and 15-second fix grace: {path}")
+          PY
+          node --check android/app/src/main/assets/public/_assets/_index-B5V5pZA1.js
+          node --check android/app/src/main/assets/public/client/_assets/_index-B5V5pZA1.js
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@10 --activate
+          pnpm --version
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install stable Android SDK 37.2
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
+
+      - name: Install project dependencies
+        working-directory: project/GPS_FOR_Time_Zero_TCP_source
+        run: pnpm install --frozen-lockfile
+
+      - name: Build APK
+        working-directory: project/GPS_FOR_Time_Zero_TCP_source/android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GPS-FOR-Time-Zero-TCP-debug-APK
+          path: project/GPS_FOR_Time_Zero_TCP_source/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+ | head -80
+
       - name: Restore Java source line breaks
         working-directory: project/GPS_FOR_Time_Zero_TCP_source
         run: |
