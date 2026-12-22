@@ -225,40 +225,46 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           bt=chr(96)
+
+          def ensure_once(source, old, new, label):
+              old_count=source.count(old)
+              new_count=source.count(new)
+              if old_count==1 and new_count==0:
+                  print("Applying", label)
+                  return source.replace(old,new,1)
+              if old_count==0 and new_count==1:
+                  print("Already applied:", label)
+                  return source
+              raise SystemExit(f"Unexpected {label} pattern counts: old={old_count}, new={new_count}")
+
           a_paths=[
               Path("android/app/src/main/assets/public/_assets/_index-B5V5pZA1.js"),
               Path("android/app/src/main/assets/public/client/_assets/_index-B5V5pZA1.js")
           ]
           for p in a_paths:
               s=p.read_text()
-              a="),"+bt+"wakeLock"+bt+"in navigator)try{"
-              if s.count(a)!=1: raise SystemExit("Startup JavaScript pattern mismatch: "+str(p))
-              s=s.replace(a,");if("+bt+"wakeLock"+bt+"in navigator)try{",1)
-              a="b.watchPosition({enableHighAccuracy:!0,timeout:25e3,maximumAge:0}"
-              b="b.watchPosition({enableHighAccuracy:!0,timeout:5e3,interval:1e3,minimumUpdateInterval:1e3,maximumAge:0}"
-              if s.count(a)!=1: raise SystemExit("GPS watch pattern mismatch: "+str(p))
-              s=s.replace(a,b,1)
-              if s.count("Date.now()-e.timestamp<=5e3")!=1: raise SystemExit("GPS age pattern mismatch")
-              s=s.replace("Date.now()-e.timestamp<=5e3","Date.now()-e.timestamp<=15e3",1)
+              old="),"+bt+"wakeLock"+bt+"in navigator)try{"
+              new=");if("+bt+"wakeLock"+bt+"in navigator)try{"
+              s=ensure_once(s,old,new,"TCP startup guard")
+              old="b.watchPosition({enableHighAccuracy:!0,timeout:25e3,maximumAge:0}"
+              new="b.watchPosition({enableHighAccuracy:!0,timeout:5e3,interval:1e3,minimumUpdateInterval:1e3,maximumAge:0}"
+              s=ensure_once(s,old,new,"GPS watch frequency")
+              old="Date.now()-e.timestamp<=5e3"
+              new="Date.now()-e.timestamp<=15e3"
+              s=ensure_once(s,old,new,"GPS stale fix tolerance")
               p.write_text(s)
-          b_paths=[
-              Path("android/app/src/main/assets/public/_assets/_index-B5V5pZA1.js"),
-              Path("android/app/src/main/assets/public/client/_assets/_index-B5V5pZA1.js")
-          ]
-          for p in b_paths:
+
+          for p in a_paths:
               s=p.read_text()
-              a="let e=pe("+bt+"maxsea-tcp-port"+bt+",pe("+bt+"maxsea-udp-port"+bt+","+bt+"1100"+bt+"));return e==="+bt+"10110"+bt+"?"+bt+"1100"+bt+":e"
-              b="let e=pe("+bt+"maxsea-tcp-port"+bt+","+bt+"10110"+bt+");return e==="+bt+"1100"+bt+"?"+bt+"10110"+bt+":e"
-              if s.count(a)!=1: raise SystemExit("TCP port default expression mismatch: "+str(p))
-              s=s.replace(a,b,1)
-              a="let n=await x.startServer({port:e.port});H.current=e.port"
-              b="let n=await x.startServer({port:q.current.port});H.current=q.current.port"
-              if s.count(a)!=1: raise SystemExit("TCP port shadowing expression mismatch")
-              s=s.replace(a,b,1)
-              a="k(n.ipAddress?"+bt+"خادم TCP يعمل على "+bt+"+n.ipAddress+"+bt+":"+bt+"+e.port+"+bt+"، في انتظار اتصال MaxSea"+bt+":"+bt+"خادم TCP يعمل على المنفذ "+bt+"+e.port+"+bt+"، لكن لم يتم اكتشاف عنوان IP للهاتف"+bt+");"
-              b="k(n.ipAddress?"+bt+"خادم TCP يعمل على "+bt+"+n.ipAddress+"+bt+":"+bt+"+q.current.port+"+bt+"، في انتظار اتصال MaxSea"+bt+":"+bt+"خادم TCP يعمل على المنفذ "+bt+"+q.current.port+"+bt+"، لكن لم يتم اكتشاف عنوان IP للهاتف"+bt+");"
-              if s.count(a)!=1: raise SystemExit("TCP status expression mismatch")
-              s=s.replace(a,b,1)
+              old="let e=pe("+bt+"maxsea-tcp-port"+bt+",pe("+bt+"maxsea-udp-port"+bt+","+bt+"1100"+bt+"));return e==="+bt+"10110"+bt+"?"+bt+"1100"+bt+":e"
+              new="let e=pe("+bt+"maxsea-tcp-port"+bt+","+bt+"10110"+bt+");return e==="+bt+"1100"+bt+"?"+bt+"10110"+bt+":e"
+              s=ensure_once(s,old,new,"TCP default port")
+              old="let n=await x.startServer({port:e.port});H.current=e.port"
+              new="let n=await x.startServer({port:q.current.port});H.current=q.current.port"
+              s=ensure_once(s,old,new,"TCP port variable scope")
+              old="k(n.ipAddress?"+bt+"خادم TCP يعمل على "+bt+"+n.ipAddress+"+bt+":"+bt+"+e.port+"+bt+"، في انتظار اتصال MaxSea"+bt+":"+bt+"خادم TCP يعمل على المنفذ "+bt+"+e.port+"+bt+"، لكن لم يتم اكتشاف عنوان IP للهاتف"+bt+");"
+              new="k(n.ipAddress?"+bt+"خادم TCP يعمل على "+bt+"+n.ipAddress+"+bt+":"+bt+"+q.current.port+"+bt+"، في انتظار اتصال MaxSea"+bt+":"+bt+"خادم TCP يعمل على المنفذ "+bt+"+q.current.port+"+bt+"، لكن لم يتم اكتشاف عنوان IP للهاتف"+bt+");"
+              s=ensure_once(s,old,new,"TCP connection status")
               p.write_text(s)
           PY
           node --check android/app/src/main/assets/public/_assets/_index-B5V5pZA1.js
