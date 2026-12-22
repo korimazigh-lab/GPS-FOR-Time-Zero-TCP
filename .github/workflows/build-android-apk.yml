@@ -37,7 +37,7 @@ jobs:
         working-directory: project/GPS_FOR_Time_Zero_TCP_source
         run: |
           echo "=== TCP PLUGIN SOURCE ==="
-          cat android/app/src/main/java/app/floot/uf7d22e6cfc144ab888b06af0a5815f62/TcpServerPlugin.java
+          cat android/app/src/main/java/com/gpsfortimezero/app/TcpServerPlugin.java
 
       - name: Restore Java source line breaks
         working-directory: project/GPS_FOR_Time_Zero_TCP_source
@@ -45,7 +45,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
 
-          plugin = Path("android/app/src/main/java/app/floot/uf7d22e6cfc144ab888b06af0a5815f62/TcpServerPlugin.java")
+          plugin = Path("android/app/src/main/java/com/gpsfortimezero/app/TcpServerPlugin.java")
           source = plugin.read_text()
           if source.count("\\n") > 20 and source.count("\n") < 5:
               out = []
@@ -115,7 +115,7 @@ jobs:
               plugin.write_text(source)
           if source.count("\n") < 100:
               raise SystemExit(f"Java source still has too few real line breaks: {source.count(chr(10))}")
-          if "package app.floot.uf7d22e6cfc144ab888b06af0a5815f62;" not in source:
+          if "package com.gpsfortimezero.app;" not in source:
               raise SystemExit("Java package declaration missing after line-break restoration")
           print(f"Restored Java source formatting ({source.count(chr(10))} lines).")
           PY
@@ -139,7 +139,7 @@ jobs:
           lines = [line for line in lines if "ACCESS_LOCAL_NETWORK" not in line]
           manifest.write_text(chr(10).join(lines) + chr(10))
 
-          plugin = root / "android/app/src/main/java/app/floot/uf7d22e6cfc144ab888b06af0a5815f62/TcpServerPlugin.java"
+          plugin = root / "android/app/src/main/java/com/gpsfortimezero/app/TcpServerPlugin.java"
           lines = plugin.read_text().splitlines()
           lines = [line for line in lines if 'alias = "accessLocalNetwork"' not in line]
 
@@ -273,7 +273,7 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          p = Path("android/app/src/main/java/app/floot/uf7d22e6cfc144ab888b06af0a5815f62/TcpServerPlugin.java")
+          p = Path("android/app/src/main/java/com/gpsfortimezero/app/TcpServerPlugin.java")
           s = p.read_text()
           replacements = [
               (
