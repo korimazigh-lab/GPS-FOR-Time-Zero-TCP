@@ -123,8 +123,9 @@ jobs:
           root = Path(".")
           variables = root / "android/variables.gradle"
           text = variables.read_text()
-          text = text.replace("compileSdkVersion = 37", "compileSdkVersion = 36")
-          text = text.replace("targetSdkVersion = 37", "targetSdkVersion = 36")
+          import re
+          text = re.sub(r"compileSdkVersion\\s*=\\s*\\d+", "compileSdkVersion = 37", text)
+          text = re.sub(r"targetSdkVersion\\s*=\\s*\\d+", "targetSdkVersion = 36", text)
           variables.write_text(text)
 
           manifest = root / "android/app/src/main/AndroidManifest.xml"
@@ -185,10 +186,10 @@ jobs:
         with:
           packages: platform-tools
 
-      - name: Install stable Android SDK 36
+      - name: Install stable Android SDK 37.2
         run: |
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
 
       - name: Install project dependencies
         working-directory: project/GPS_FOR_Time_Zero_TCP_source
