@@ -49,6 +49,14 @@ jobs:
               "android/variables.gradle",
               "android/app/build.gradle",
               "android/app/src/main/AndroidManifest.xml",
+              "patches/@capacitor__android@9.2.0.patch",
+              "android/app/src/main/assets/public/index.html",
+              "android/app/src/main/assets/public/index_rendered.html",
+              "android/app/src/main/assets/public/client/index.html",
+              "android/app/src/main/assets/public/floot-push-sw.js",
+              "android/app/src/main/assets/public/sw.js",
+              "android/app/src/main/assets/public/service-worker.js",
+              "android/app/src/main/assets/public/ngsw-worker.js",
               "android/app/src/main/assets/capacitor.config.json",
               "android/app/src/main/res/values/strings.xml",
               "android/app/src/main/java/app/floot/uf7d22e6cfc144ab888b06af0a5815f62/MainActivity.java",
@@ -74,6 +82,7 @@ jobs:
 
           needles = [
               "FlootDevAccess", "FlootSystemBars", "FlootLinkRouter",
+              "made_with_floot", "__Floot-madewithFloot",
               "floot-push-sw", "flootNativeHead", "flootNavigationGuard",
               "__FLOOT_CSS_ORDER__", "floot.app", "app.floot"
           ]
