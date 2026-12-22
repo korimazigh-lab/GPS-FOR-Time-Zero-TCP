@@ -42,3 +42,20 @@ Start the phone app's TCP/NMEA sharing first, then connect from MaxSea. A succes
 - The phone IP is dynamic. Do not hard-code the example address from a previous session.
 - Keep the original UDP source archive separately as a backup.
 - This checkpoint is a debug APK/source snapshot, not a Play Store release.
+
+
+## Floot source audit (2026-12-22)
+
+A static scan of the packaged source archive completed successfully.
+
+- No `.env` files were found in the archive.
+- The scan found no high-confidence credential patterns (for example, GitHub tokens, bearer credentials, private-key blocks, or JWT-like strings).
+- The scan found no credential-like assignments using its conservative, anchored assignment check. This is not a guarantee that every possible secret format is absent.
+- Floot-related scaffolding remains, including the `app.floot...` Android application namespace, Floot-generated link-router / system-bar classes, the `floot-push-sw.js` file, build flags and a `FlootDevAccess` Capacitor config entry referencing a `sandbox.floot.app` origin.
+
+These findings identify builder/platform residue, not proof that an AI model is running inside the app or that the phone is actively sending data to Floot. The `FlootDevAccess` entry deserves a separate runtime check before preparing a public/release build.
+
+**Do not delete these files from the known-good branch.** Some generated classes, manifest entries, service workers or build settings may still be referenced by the app. Audit and remove candidates on a separate branch, then rebuild and retest GPS sharing before merging.
+
+Audit workflow run: [run 20? audit run](https://github.com/korimazigh-lab/GPS-FOR-Time-Zero-TCP/actions/runs/51161358213).  
+Audit report artifact ID: `17591241814` (temporary GitHub Actions artifact; expires 2027-01-21 20:25 UTC).
