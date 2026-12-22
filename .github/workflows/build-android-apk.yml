@@ -221,6 +221,53 @@ jobs:
           node --check android/app/src/main/assets/public/_assets/_index-B5V5pZA1.js
           node --check android/app/src/main/assets/public/client/_assets/_index-B5V5pZA1.js
 
+      - name: Fix TCP port shadowing and use the standard NMEA port
+        working-directory: project/GPS_FOR_Time_Zero_TCP_source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          paths = [
+              Path("android/app/src/main/assets/public/_assets/_index-B5V5pZA1.js"),
+              Path("android/app/src/main/assets/public/client/_assets/_index-B5V5pZA1.js"),
+          ]
+
+          replacements = [
+              (
+                  "let e=pe(`maxsea-tcp-port`,pe(`maxsea-udp-port`,`1100`));return e===`10110`?`1100`:e",
+                  "let e=pe(`maxsea-tcp-port`,`10110`);return e===`1100`?`10110`:e"
+              ),
+              (
+                  "let n=await x.startServer({port:e.port});H.current=e.port",
+                  "let n=await x.startServer({port:q.current.port});H.current=q.current.port"
+              ),
+              (
+                  "k(n.ipAddress?`خادم TCP يعمل على `+n.ipAddress+`:`+e.port+`، في انتظار اتصال MaxSea`:`خادم TCP يعمل على المنفذ `+e.port+`، لكن لم يتم اكتشاف عنوان IP للهاتف`);",
+                  "k(n.ipAddress?`خادم TCP يعمل على `+n.ipAddress+`:`+q.current.port+`، في انتظار اتصال MaxSea`:`خادم TCP يعمل على المنفذ `+q.current.port+`، لكن لم يتم اكتشاف عنوان IP للهاتف`);"
+              ),
+              (
+                  "ابدأ بالمنفذ 1100. يجب أن يكون المنفذ نفسه في MaxSea والهاتف.",
+                  "المنفذ الافتراضي لـ NMEA 0183 هو 10110. استخدم الرقم نفسه في MaxSea والهاتف."
+              ),
+              (
+                  "المنفذ نفسه (1100 افتراضيًا)",
+                  "المنفذ نفسه (10110 افتراضيًا)"
+              ),
+          ]
+
+          for path in paths:
+              source = path.read_text()
+              for old, new in replacements:
+                  count = source.count(old)
+                  if count != 1:
+                      raise SystemExit(f"{path}: expected one match for {old[:90]!r}, found {count}")
+                  source = source.replace(old, new, 1)
+              path.write_text(source)
+              print(f"Patched TCP port and NMEA defaults: {path}")
+          PY
+          node --check android/app/src/main/assets/public/_assets/_index-B5V5pZA1.js
+          node --check android/app/src/main/assets/public/client/_assets/_index-B5V5pZA1.js
+
       - name: Add detailed TCP diagnostics without changing NMEA transport
         working-directory: project/GPS_FOR_Time_Zero_TCP_source
         run: |
