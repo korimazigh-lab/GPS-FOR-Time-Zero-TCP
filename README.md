@@ -2,6 +2,13 @@
 
 This repository builds a test Android APK from the supplied Capacitor project.
 
+## Known-good working version
+
+The user-confirmed working TCP/NMEA version is saved on branch
+`stable/tcp-10110-working-2026-12-22`.
+
+See [docs/KNOWN_GOOD_TCP_10110.md](docs/KNOWN_GOOD_TCP_10110.md) for the tested settings, exact commit, and APK build details. The working port is **10110** on both the phone and MaxSea. Keep that stable branch as the rollback point.
+
 ## Upload the source archive once
 
 The GitHub Actions workflow is already configured. Add the archive to the **repository root** with this exact filename:
