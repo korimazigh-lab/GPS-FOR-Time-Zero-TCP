@@ -186,6 +186,35 @@ jobs:
           node --check android/app/src/main/assets/public/_assets/_index-B5V5pZA1.js
           node --check android/app/src/main/assets/public/client/_assets/_index-B5V5pZA1.js
 
+      - name: Tune GPS updates for continuous NMEA output
+        working-directory: project/GPS_FOR_Time_Zero_TCP_source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          paths = [
+              Path("android/app/src/main/assets/public/_assets/_index-B5V5pZA1.js"),
+              Path("android/app/src/main/assets/public/client/_assets/_index-B5V5pZA1.js"),
+          ]
+          old_watch = 'b.watchPosition({enableHighAccuracy:!0,timeout:25e3,maximumAge:0}'
+          new_watch = 'b.watchPosition({enableHighAccuracy:!0,timeout:5e3,interval:1e3,minimumUpdateInterval:1e3,maximumAge:0}'
+          old_age = 'Date.now()-e.timestamp<=5e3'
+          new_age = 'Date.now()-e.timestamp<=15e3'
+
+          for path in paths:
+              text = path.read_text()
+              if text.count(old_watch) != 1:
+                  raise SystemExit(f"{path}: expected exactly one GPS watch options block")
+              if text.count(old_age) != 1:
+                  raise SystemExit(f"{path}: expected exactly one stale GPS threshold")
+              text = text.replace(old_watch, new_watch, 1)
+              text = text.replace(old_age, new_age, 1)
+              path.write_text(text)
+              print(f"Configured faster GPS updates and 15-second fix grace: {path}")
+          PY
+          node --check android/app/src/main/assets/public/_assets/_index-B5V5pZA1.js
+          node --check android/app/src/main/assets/public/client/_assets/_index-B5V5pZA1.js
+
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
