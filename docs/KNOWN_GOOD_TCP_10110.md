@@ -59,3 +59,20 @@ These findings identify builder/platform residue, not proof that an AI model is 
 
 Audit workflow run: [run 20? audit run](https://github.com/korimazigh-lab/GPS-FOR-Time-Zero-TCP/actions/runs/51161358213).  
 Audit report artifact ID: `17591241814` (temporary GitHub Actions artifact; expires 2027-01-21 20:25 UTC).
+
+
+## Standalone build without Floot runtime (2026-12-22)
+
+A separate cleanup branch now contains the source snapshot with Floot runtime integrations removed:
+
+- Branch: `cleanup/remove-floot`
+- Branch tip after source archive commit: `7fee797dcfbe9b9581b31e9f4599059585eee07c`
+- Android application ID: `com.gpsfortimezero.app`
+- User-facing app name remains: `GPS FOR Time Zero`
+- TCP/NMEA default: `10110`
+- Build workflow: [standalone cleanup run](https://github.com/korimazigh-lab/GPS-FOR-Time-Zero-TCP/actions/runs/51167104358)
+- Artifact: `GPS-FOR-Time-Zero-STANDALONE-debug-APK`, ID `17592889609`, expires **2027-01-21 20:54 UTC**.
+
+The standalone APK build succeeded. A post-build static scan checked 37 HTML/JavaScript/JSON/XML runtime files and found no remaining Floot strings; the NMEA bundles still contain port 10110, the corrected TCP-port binding and 1-second GPS update configuration.
+
+**Testing note:** This standalone APK has passed source checks and Android debug compilation, but it has not yet been confirmed by the user on the real phone with MaxSea. Keep the previously user-confirmed stable branch unchanged until the standalone APK is installed and the TCP/NMEA link is verified again.
