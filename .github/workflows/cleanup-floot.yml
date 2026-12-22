@@ -145,9 +145,19 @@ jobs:
               t=t.replace("__flootHeadPageMounted","__gpsHeadPageMounted")
               t=t.replace("flootNativeHead","gpsNativeHead")
               t=t.replace("flootNavigationGuard","gpsNavigationGuard")
+              t=t.replace("flootNativeHeadServer","gpsNativeHeadServer")
+              t=t.replace("[floot-head]","[gps-head]")
               server_bundle.write_text(t)
 
           public=root/"android/app/src/main/assets/public"
+          # Keep the service-worker retirement behavior, but remove builder branding.
+          for rel in ["sw.js","service-worker.js","ngsw-worker.js"]:
+              p=public/rel
+              if not p.exists(): continue
+              t=p.read_text(errors="replace")
+              t=t.replace("// Floot: this site no longer uses a service worker. This one replaces the", "// GPS app: this site no longer uses a service worker. This worker replaces the")
+              t=t.replace("// previous site's worker in browsers that still have it, then removes itself.", "// previous site worker in browsers that still have it, then removes itself.")
+              p.write_text(t)
           worker=public/"floot-push-sw.js"
           if worker.exists():
               refs=[]
@@ -380,6 +390,11 @@ jobs:
               p=Path(rel)
               if p.exists() and "floot" in p.read_text(errors="ignore").lower():
                   raise SystemExit("Residual Floot name in packaged asset: "+rel)
+          public=Path("android/app/src/main/assets/public")
+          for p in public.rglob("*"):
+              if p.is_file() and p.suffix.lower() in {".html",".js",".mjs",".json",".xml"}:
+                  if "floot" in p.read_text(errors="ignore").lower():
+                      raise SystemExit("Residual Floot name in public runtime asset: "+p.as_posix())
           assert "patchedDependencies" not in json.loads(Path("package.json").read_text()).get("pnpm",{})
           print("Independent source validation passed.")
           PY
