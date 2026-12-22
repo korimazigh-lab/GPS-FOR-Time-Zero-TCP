@@ -143,6 +143,8 @@ jobs:
               t=server_bundle.read_text(errors="replace")
               t=t.replace("data-floot-head","data-gps-head")
               t=t.replace("__flootHeadPageMounted","__gpsHeadPageMounted")
+              t=t.replace("flootNativeHead","gpsNativeHead")
+              t=t.replace("flootNavigationGuard","gpsNavigationGuard")
               server_bundle.write_text(t)
 
           public=root/"android/app/src/main/assets/public"
@@ -364,6 +366,19 @@ jobs:
           assert "FlootLinkRouterActivity" not in Path("android/app/src/main/AndroidManifest.xml").read_text()
           assert "TcpServerPlugin.class" in Path("android/app/src/main/java/com/gpsfortimezero/app/MainActivity.java").read_text()
           assert "10110" in Path("android/app/src/main/java/com/gpsfortimezero/app/TcpServerPlugin.java").read_text()
+          clean_assets = [
+              "android/app/src/main/assets/public/index.html",
+              "android/app/src/main/assets/public/index_rendered.html",
+              "android/app/src/main/assets/public/client/index.html",
+              "android/app/src/main/assets/public/_assets/app-ZUzA1wnh.js",
+              "android/app/src/main/assets/public/client/_assets/app-ZUzA1wnh.js",
+              "android/app/src/main/assets/public/server/server-_index.mjs",
+              "android/app/src/main/assets/public/client/.vite/ssr-manifest.json",
+          ]
+          for rel in clean_assets:
+              p=Path(rel)
+              if p.exists() and "floot" in p.read_text(errors="ignore").lower():
+                  raise SystemExit("Residual Floot name in packaged asset: "+rel)
           assert "patchedDependencies" not in json.loads(Path("package.json").read_text()).get("pnpm",{})
           print("Independent source validation passed.")
           PY
