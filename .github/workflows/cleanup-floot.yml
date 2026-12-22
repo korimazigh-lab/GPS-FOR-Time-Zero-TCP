@@ -30,6 +30,7 @@ jobs:
           new="com.gpsfortimezero.app"
           old_dir=root/"android/app/src/main/java"/Path(*old.split("."))
           new_dir=root/"android/app/src/main/java"/Path(*new.split("."))
+          source_dir=old_dir if old_dir.exists() else new_dir
           new_dir.mkdir(parents=True,exist_ok=True)
 
           for rel in ["capacitor.config.json","android/app/src/main/assets/capacitor.config.json"]:
@@ -39,15 +40,17 @@ jobs:
               c.get("plugins",{}).pop("FlootDevAccess",None)
               p.write_text(json.dumps(c,ensure_ascii=False,indent=2)+"\n")
 
-          tcp=old_dir/"TcpServerPlugin.java"
+          tcp=source_dir/"TcpServerPlugin.java"
           if not tcp.exists(): raise SystemExit("Missing TCP source")
           s=tcp.read_text()
-          if old not in s: raise SystemExit("Unexpected Java package")
-          s=s.replace(old,new,1)
+          if old in s:
+              s=s.replace(old,new,1)
+          elif new not in s:
+              raise SystemExit("Unexpected Java package")
           s=s.replace("private volatile int activePort = 1100;","private volatile int activePort = 10110;")
           s=s.replace("requested == null ? 1100 : requested","requested == null ? 10110 : requested")
           (new_dir/"TcpServerPlugin.java").write_text(s)
-          if old_dir.exists(): shutil.rmtree(old_dir)
+          if old_dir.exists() and old_dir != new_dir: shutil.rmtree(old_dir)
 
           main=textwrap.dedent("""\
           package com.gpsfortimezero.app;
@@ -88,7 +91,7 @@ jobs:
           manifest=root/"android/app/src/main/AndroidManifest.xml"
           ms=manifest.read_text()
           ms,n=re.subn(r'\s*<!--\s*Floot link router.*?-->\s*<activity\s+android:name="\.FlootLinkRouterActivity".*?</activity>',"",ms,flags=re.S)
-          if n!=1: raise SystemExit("Floot router manifest block not found exactly once")
+          if n>1: raise SystemExit("Multiple Floot router manifest blocks found")
           manifest.write_text(ms)
           router=new_dir/"FlootLinkRouterActivity.java"
           if router.exists(): router.unlink()
@@ -98,7 +101,15 @@ jobs:
           g=g.replace('applicationId "'+old+'"','applicationId "'+new+'"')
           if old in g: raise SystemExit("Old application namespace remains")
           g=re.sub(r'versionCode\s+\d+','versionCode 3',g,count=1)
+          g=re.sub(r"\nif \(file\('floot-signing.gradle'\)\.exists\(\)\) \{\s*apply from: 'floot-signing.gradle'\s*\}\s*", "\n", g)
+          g=g.replace("floot-dontoptimize.pro","gps-dontoptimize.pro")
+          g=g.replace("flootMinifyRelease","gpsMinifyRelease").replace("flootOptimizeRelease","gpsOptimizeRelease")
+          g=g.replace("-PflootNoMinify","-PgpsNoMinify").replace("-PflootNoOptimize","-PgpsNoOptimize")
           gradle.write_text(g)
+          old_rules=root/"android/app/floot-dontoptimize.pro"
+          if old_rules.exists(): old_rules.rename(root/"android/app/gps-dontoptimize.pro")
+          signing=root/"android/app/floot-signing.gradle"
+          if signing.exists(): signing.unlink()
 
           strings=root/"android/app/src/main/res/values/strings.xml"
           x=strings.read_text().replace(old,new)
@@ -255,6 +266,75 @@ jobs:
           node --check android/app/src/main/assets/public/_assets/app-ZUzA1wnh.js
           node --check android/app/src/main/assets/public/client/_assets/app-ZUzA1wnh.js
 
+      - name: Remove Floot-injected web runtime and rename generic helpers
+        working-directory: project/GPS_FOR_Time_Zero_TCP_source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          files = [
+              Path("android/app/src/main/assets/public/_assets/app-ZUzA1wnh.js"),
+              Path("android/app/src/main/assets/public/client/_assets/app-ZUzA1wnh.js"),
+          ]
+          bt = chr(96)
+          for path in files:
+              s = path.read_text()
+              # Remove Floot's cross-origin history guard.
+              start_mark = "(function(){var e=window,t=e.history;"
+              start = s.find(start_mark)
+              if start >= 0:
+                  end_mark = "})(),"
+                  end = s.find(end_mark, start)
+                  if end < 0 or not s[end + len(end_mark):].startswith("(function(){if(typeof document"):
+                      raise SystemExit("Could not safely isolate injected navigation guard in " + str(path))
+                  s = s[:start] + s[end + len(end_mark):]
+              elif "__flootNavigationGuard" in s:
+                  raise SystemExit("Navigation guard marker remains in unexpected form: " + str(path))
+
+              # Remove the sandbox fetch/open bridge and token injection.
+              fetch_mark = "window.location.protocol===" + bt + "capacitor:" + bt + "||window.location.hostname===" + bt + "localhost" + bt + "&&"
+              fetch_start = s.find(fetch_mark)
+              if fetch_start >= 0:
+                  fetch_end = s.find("window.requestIdleCallback||", fetch_start)
+                  if fetch_end < 0:
+                      raise SystemExit("Could not safely isolate Floot fetch bridge in " + str(path))
+                  s = s[:fetch_start] + s[fetch_end:]
+              else:
+                  forbidden = ["sandbox.floot.app", "__combini_dev_token", "x-combini-dev-token", "__flootBindTime"]
+                  if any(x in s for x in forbidden):
+                      raise SystemExit("Floot fetch bridge marker remains in unexpected form: " + str(path))
+
+              # Remove the Floot CSS-order bootstrap while keeping Vite's preload recovery.
+              css_mark = ",(function(){let e=window.__FLOOT_CSS_ORDER__;"
+              css_start = s.find(css_mark)
+              if css_start >= 0:
+                  css_end_mark = "})(),window.addEventListener(" + bt + "vite:preloadError" + bt
+                  css_end = s.find(css_end_mark, css_start)
+                  if css_end < 0:
+                      raise SystemExit("Could not safely isolate CSS-order bootstrap in " + str(path))
+                  s = s[:css_start] + "," + s[css_end + len("})(),"):]
+              # Keep the useful HTML head manager, but give it app-owned identifiers.
+              s = s.replace("data-floot-head", "data-gps-head")
+              s = s.replace("__flootHeadPageMounted", "__gpsHeadPageMounted")
+              s = s.replace("flootNavigationGuard", "gpsNavigationGuard")
+              s = s.replace("__floot_chunk_reload_at", "__gps_chunk_reload_at")
+              s = s.replace("[floot]", "[gps-app]")
+              path.write_text(s)
+              print("Cleaned Floot runtime from", path)
+
+          manifest = Path("android/app/src/main/assets/public/client/.vite/ssr-manifest.json")
+          if manifest.exists():
+              s = manifest.read_text()
+              s = s.replace("flootNativeHead", "gpsNativeHead")
+              s = s.replace("flootNavigationGuard", "gpsNavigationGuard")
+              manifest.write_text(s)
+
+          for path in files:
+              s = path.read_text()
+              for token in ["sandbox.floot.app", "__combini_dev_token", "x-combini-dev-token", "__flootBindTime", "window.__FLOOT_CSS_ORDER__", "__flootNavigationGuard"]:
+                  if token in s:
+                      raise SystemExit("Residual Floot runtime marker " + token + " in " + str(path))
+          PY
       - name: Validate independent source
         working-directory: project/GPS_FOR_Time_Zero_TCP_source
         run: |
