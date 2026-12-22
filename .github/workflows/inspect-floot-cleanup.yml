@@ -1,0 +1,113 @@
+name: Inspect Floot integration before cleanup
+
+on:
+  push:
+    branches:
+      - cleanup/remove-floot
+    paths:
+      - ".github/workflows/inspect-floot-cleanup.yml"
+      - "gps-for-time-zero-tcp-source.zip"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract project source
+        run: |
+          mkdir -p project
+          unzip -q gps-for-time-zero-tcp-source.zip -d project
+      - name: Produce source details report
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          root = Path("project/GPS_FOR_Time_Zero_TCP_source")
+          out = []
+          out += ["SOURCE TREE (important files)", ""]
+
+          include_suffixes = {".gradle", ".kts", ".xml", ".json", ".java", ".kt", ".ts", ".tsx", ".md", ".properties"}
+          for p in sorted(root.rglob("*")):
+              if not p.is_file():
+                  continue
+              rel = p.relative_to(root)
+              if any(part in {"node_modules", ".gradle", "build"} for part in rel.parts):
+                  continue
+              if p.suffix.lower() in include_suffixes or p.name in {"package.json", "capacitor.config.json"}:
+                  out.append(rel.as_posix())
+
+          candidates = [
+              "README-TCP-AR.md",
+              "package.json",
+              "capacitor.config.json",
+              "android/settings.gradle",
+              "android/build.gradle",
+              "android/variables.gradle",
+              "android/app/build.gradle",
+              "android/app/src/main/AndroidManifest.xml",
+              "android/app/src/main/assets/capacitor.config.json",
+              "android/app/src/main/res/values/strings.xml",
+              "android/app/src/main/java/app/floot/uf7d22e6cfc144ab888b06af0a5815f62/MainActivity.java",
+              "android/app/src/main/java/app/floot/uf7d22e6cfc144ab888b06af0a5815f62/FlootLinkRouterActivity.java",
+              "android/app/src/main/java/app/floot/uf7d22e6cfc144ab888b06af0a5815f62/TcpServerPlugin.java",
+          ]
+
+          out += ["", "CONFIGURATION / NATIVE SOURCE CONTENTS", ""]
+          for rel in candidates:
+              p = root / rel
+              if not p.exists() or not p.is_file():
+                  continue
+              data = p.read_text(errors="replace")
+              if len(data) > 30000:
+                  data = data[:30000] + "\n[TRUNCATED]\n"
+              # Redact likely credential assignments if present.
+              data = re.sub(
+                  r'(?im)^(\s*(?:[A-Za-z0-9_.-]*(?:token|secret|password|api[_-]?key)[A-Za-z0-9_.-]*)\s*[:=]\s*).+$',
+                  r'\1[REDACTED]',
+                  data
+              )
+              out += [f"--- FILE: {rel} ---", data, ""]
+
+          needles = [
+              "FlootDevAccess", "FlootSystemBars", "FlootLinkRouter",
+              "floot-push-sw", "flootNativeHead", "flootNavigationGuard",
+              "__FLOOT_CSS_ORDER__", "floot.app", "app.floot"
+          ]
+          out += ["", "FLOOT INTEGRATION REFERENCES (safe excerpts)", ""]
+          for p in sorted(root.rglob("*")):
+              if not p.is_file() or any(part in {"node_modules", ".gradle", "build"} for part in p.relative_to(root).parts):
+                  continue
+              try:
+                  data = p.read_text(errors="ignore")
+              except Exception:
+                  continue
+              if "\x00" in data[:2048]:
+                  continue
+              for needle in needles:
+                  start = 0
+                  found = 0
+                  while found < 8:
+                      pos = data.find(needle, start)
+                      if pos < 0:
+                          break
+                      lo, hi = max(0, pos - 180), min(len(data), pos + len(needle) + 260)
+                      excerpt = data[lo:hi].replace("\n", " ")
+                      if len(excerpt) > 600:
+                          excerpt = excerpt[:600]
+                      out.append(f"{p.relative_to(root).as_posix()} :: {needle} :: ...{excerpt}...")
+                      start = pos + len(needle)
+                      found += 1
+
+          Path("floot-cleanup-inspection.txt").write_text("\n".join(out), encoding="utf-8")
+          print("Inspection report created. Secret-like assignment values are redacted.")
+          PY
+      - name: Upload inspection report
+        uses: actions/upload-artifact@v4
+        with:
+          name: floot-cleanup-inspection
+          path: floot-cleanup-inspection.txt
+          retention-days: 30
