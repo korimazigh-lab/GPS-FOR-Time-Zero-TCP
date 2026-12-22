@@ -9,6 +9,16 @@ The user-confirmed working TCP/NMEA version is saved on branch
 
 See [docs/KNOWN_GOOD_TCP_10110.md](docs/KNOWN_GOOD_TCP_10110.md) for the tested settings, exact commit, and APK build details. The working port is **10110** on both the phone and MaxSea. Keep that stable branch as the rollback point.
 
+## Standalone version without Floot
+
+A separate source branch removes the Floot development-access bridge, generated link router and platform runtime from the packaged web assets:
+
+`cleanup/remove-floot`
+
+The latest standalone debug APK was built successfully on **2026-12-22**. See [the standalone build workflow](https://github.com/korimazigh-lab/GPS-FOR-Time-Zero-TCP/actions/runs/51167104358) and [the known-good / standalone notes](docs/KNOWN_GOOD_TCP_10110.md).
+
+The standalone source uses Android application ID `com.gpsfortimezero.app`. Its default TCP/NMEA port remains **10110**. This APK still needs a real-phone + MaxSea retest before it replaces the user-confirmed stable branch.
+
 ## Upload the source archive once
 
 The GitHub Actions workflow is already configured. Add the archive to the **repository root** with this exact filename:
