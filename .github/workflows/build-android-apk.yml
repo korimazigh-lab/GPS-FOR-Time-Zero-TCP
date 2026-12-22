@@ -94,7 +94,7 @@ jobs:
                       i += 2
                       block_comment = True
                       continue
-                  if source[i] in ("\\\"", "'"):
+                  if source[i] in ('"', "'"):
                       quote = source[i]
                       out.append(source[i])
                       i += 1
