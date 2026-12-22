@@ -1,0 +1,114 @@
+name: Audit Floot references in Android source
+
+on:
+  push:
+    paths:
+      - ".github/workflows/audit-floot.yml"
+      - "gps-for-time-zero-tcp-source.zip"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Scan source archive safely
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Extract source archive
+        run: |
+          test -f gps-for-time-zero-tcp-source.zip
+          mkdir -p project
+          unzip -q gps-for-time-zero-tcp-source.zip -d project
+
+      - name: Scan Floot references and credential-like settings
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          root = Path("project")
+          report = [
+              "GPS FOR TimeZero — source audit",
+              "This report lists locations and line numbers only; it never prints secret values.",
+              ""
+          ]
+
+          floot_pattern = re.compile(r"floot|floot\\.com|app\\.floot", re.IGNORECASE)
+          secret_name = re.compile(
+              r"(?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|password|private[_-]?key)",
+              re.IGNORECASE
+          )
+          env_files = []
+          floot_hits = []
+          credential_names = []
+          binary_skips = 0
+
+          for path in sorted(root.rglob("*")):
+              if not path.is_file():
+                  continue
+
+              rel = path.relative_to(root).as_posix()
+              base = path.name.lower()
+              if base == ".env" or base.startswith(".env."):
+                  env_files.append(rel)
+
+              try:
+                  raw = path.read_bytes()
+              except Exception:
+                  continue
+
+              if b"\\x00" in raw[:4096]:
+                  binary_skips += 1
+                  continue
+
+              try:
+                  content = raw.decode("utf-8")
+              except UnicodeDecodeError:
+                  content = raw.decode("utf-8", errors="ignore")
+
+              for line_no, line in enumerate(content.splitlines(), 1):
+                  if floot_pattern.search(rel) or floot_pattern.search(line):
+                      floot_hits.append((rel, line_no if floot_pattern.search(line) else 0))
+
+                  if secret_name.search(line):
+                      left = line.split("=", 1)[0].split(":", 1)[0].strip()
+                      name = re.sub(r"[^A-Za-z0-9_.-]", "", left)[:100] or "credential-like-setting"
+                      # Never include the matching line or its value in this report.
+                      credential_names.append((rel, line_no, name))
+
+          report.append("Floot-related paths / references:")
+          if floot_hits:
+              for rel, line_no in floot_hits:
+                  report.append(f"  - {rel}" + (f":{line_no}" if line_no else " (path match)"))
+          else:
+              report.append("  - No textual Floot references found.")
+
+          report += ["", "Environment files inside source archive:"]
+          report.extend([f"  - {p}" for p in env_files] if env_files else ["  - None found."])
+
+          report += ["", "Credential-like setting names (values intentionally omitted):"]
+          report.extend([f"  - {p}:{n} variable={name}" for p, n, name in credential_names]
+                        if credential_names else ["  - None found by the simple name-based scan."])
+
+          report += [
+              "",
+              f"Binary files skipped: {binary_skips}",
+              "",
+              "Interpretation:",
+              "- A Floot package namespace or generated identifier is not automatically a credential or live Floot connection.",
+              "- Do not delete references until their role is confirmed; some may be required by the app build or plugin registration."
+          ]
+
+          Path("floot-audit-report.txt").write_text("\\n".join(report) + "\\n", encoding="utf-8")
+          print("\\n".join(report))
+          PY
+
+      - name: Save audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: floot-source-audit-report
+          path: floot-audit-report.txt
+          retention-days: 30
