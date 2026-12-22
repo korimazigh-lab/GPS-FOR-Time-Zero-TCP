@@ -1,0 +1,316 @@
+name: Clean Floot remnants and build standalone GPS app
+on:
+  push:
+    branches:
+      - cleanup/remove-floot
+    paths:
+      - ".github/workflows/cleanup-floot.yml"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  cleanup-and-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Extract source archive
+        run: |
+          mkdir -p project
+          unzip -q gps-for-time-zero-tcp-source.zip -d project
+      - name: Remove Floot runtime code and rebrand Android package
+        working-directory: project/GPS_FOR_Time_Zero_TCP_source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import json, re, shutil, textwrap
+          root=Path(".")
+          old="app.floot.uf7d22e6cfc144ab888b06af0a5815f62"
+          new="com.gpsfortimezero.app"
+          old_dir=root/"android/app/src/main/java"/Path(*old.split("."))
+          new_dir=root/"android/app/src/main/java"/Path(*new.split("."))
+          new_dir.mkdir(parents=True,exist_ok=True)
+
+          for rel in ["capacitor.config.json","android/app/src/main/assets/capacitor.config.json"]:
+              p=root/rel
+              c=json.loads(p.read_text())
+              c["appId"]=new
+              c.get("plugins",{}).pop("FlootDevAccess",None)
+              p.write_text(json.dumps(c,ensure_ascii=False,indent=2)+"\n")
+
+          tcp=old_dir/"TcpServerPlugin.java"
+          if not tcp.exists(): raise SystemExit("Missing TCP source")
+          s=tcp.read_text()
+          if old not in s: raise SystemExit("Unexpected Java package")
+          s=s.replace(old,new,1)
+          s=s.replace("private volatile int activePort = 1100;","private volatile int activePort = 10110;")
+          s=s.replace("requested == null ? 1100 : requested","requested == null ? 10110 : requested")
+          (new_dir/"TcpServerPlugin.java").write_text(s)
+          if old_dir.exists(): shutil.rmtree(old_dir)
+
+          main=textwrap.dedent("""\
+          package com.gpsfortimezero.app;
+          import android.graphics.Color;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.view.View;
+          import androidx.core.graphics.Insets;
+          import androidx.core.view.ViewCompat;
+          import androidx.core.view.WindowInsetsCompat;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  registerPlugin(TcpServerPlugin.class);
+                  super.onCreate(savedInstanceState);
+                  // Preserve Android 15+ edge-to-edge and keyboard insets.
+                  if (Build.VERSION.SDK_INT < 35) return;
+                  final View content = findViewById(android.R.id.content);
+                  if (content == null) return;
+                  content.setBackgroundColor(Color.parseColor("#07131f"));
+                  ViewCompat.setOnApplyWindowInsetsListener(content, (view, windowInsets) -> {
+                      Insets bars = windowInsets.getInsets(
+                          WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                      );
+                      Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+                      int bottomInset = Math.max(bars.bottom, ime.bottom);
+                      view.setPadding(bars.left, bars.top, bars.right, bottomInset);
+                      return windowInsets.inset(bars.left, bars.top, bars.right, bottomInset);
+                  });
+                  ViewCompat.requestApplyInsets(content);
+              }
+          }
+          """)
+          (new_dir/"MainActivity.java").write_text(main)
+
+          manifest=root/"android/app/src/main/AndroidManifest.xml"
+          ms=manifest.read_text()
+          ms,n=re.subn(r'\s*<!--\s*Floot link router.*?-->\s*<activity\s+android:name="\.FlootLinkRouterActivity".*?</activity>',"",ms,flags=re.S)
+          if n!=1: raise SystemExit("Floot router manifest block not found exactly once")
+          manifest.write_text(ms)
+          router=new_dir/"FlootLinkRouterActivity.java"
+          if router.exists(): router.unlink()
+
+          gradle=root/"android/app/build.gradle"
+          g=gradle.read_text().replace('namespace = "'+old+'"','namespace = "'+new+'"')
+          g=g.replace('applicationId "'+old+'"','applicationId "'+new+'"')
+          if old in g: raise SystemExit("Old application namespace remains")
+          g=re.sub(r'versionCode\s+\d+','versionCode 3',g,count=1)
+          gradle.write_text(g)
+
+          strings=root/"android/app/src/main/res/values/strings.xml"
+          x=strings.read_text().replace(old,new)
+          x=re.sub(r'\s*<string name="custom_url_scheme">.*?</string>',"",x)
+          strings.write_text(x)
+
+          patch=root/"patches/@capacitor__android@9.2.0.patch"
+          if patch.exists(): patch.unlink()
+          package=root/"package.json"
+          p=json.loads(package.read_text())
+          p.setdefault("pnpm",{}).pop("patchedDependencies",None)
+          package.write_text(json.dumps(p,ensure_ascii=False,indent=2)+"\n")
+
+          for rel in [
+              "android/app/src/main/assets/public/index.html",
+              "android/app/src/main/assets/public/index_rendered.html",
+              "android/app/src/main/assets/public/client/index.html"
+          ]:
+              f=root/rel
+              if not f.exists(): continue
+              h=f.read_text(errors="replace")
+              h=re.sub(r'<link\b[^>]*rel=["\']icon["\'][^>]*href=["\']https?://(?:www\.)?floot\.com/[^"\']*["\'][^>]*>',"",h,flags=re.I)
+              h=re.sub(r'<a\b[^>]*id=["\']__Floot-madewithFloot["\'][^>]*>.*?</a>',"",h,flags=re.I|re.S)
+              f.write_text(h)
+
+          public=root/"android/app/src/main/assets/public"
+          worker=public/"floot-push-sw.js"
+          if worker.exists():
+              refs=[]
+              for f in public.rglob("*"):
+                  if not f.is_file() or f==worker: continue
+                  try: data=f.read_text(errors="ignore")
+                  except Exception: continue
+                  if "floot-push-sw.js" in data or "floot-push-sdk" in data: refs.append(str(f))
+              if not refs: worker.unlink()
+              else: print("Keeping referenced push worker:",refs)
+
+          # Keep Android build compatibility code; remove its platform branding.
+          top=root/"android/build.gradle"
+          t=top.read_text().replace("Added by Floot:","App compatibility:")
+          t=t.replace("'Floot: '","'GPS app compatibility: '")
+          t=t.replace("Floot: could not raise","GPS app compatibility: could not raise")
+          top.write_text(t)
+          pro=root/"android/app/proguard-rules.pro"
+          if pro.exists():
+              t=pro.read_text().replace("Added by Floot:","App compatibility:")
+              t=t.replace("https://flack.floot.app/tasks/1926","Capacitor compatibility note")
+              pro.write_text(t)
+
+          readme=root/"README-TCP-AR.md"
+          if readme.exists():
+              t=readme.read_text().replace("1100","10110")
+              t=t.replace("أُزيل رمز الوصول التجريبي الخاص بـ Floot قبل وضع الملفات في مستودع عام،","أُزيل اتصال التطوير التجريبي بالمنصة،")
+              readme.write_text(t)
+          print("Floot runtime config and generated Android glue removed.")
+          PY
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Set up pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@10 --activate
+          pnpm --version
+
+      - name: Update lockfile after removing the patch
+        working-directory: project/GPS_FOR_Time_Zero_TCP_source
+        run: pnpm install --lockfile-only --no-frozen-lockfile
+
+      - name: Configure Android SDK compatibility
+        working-directory: project/GPS_FOR_Time_Zero_TCP_source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          v=Path("android/variables.gradle")
+          t=v.read_text()
+          t=re.sub(r"compileSdkVersion\s*=\s*\d+","compileSdkVersion = 37",t)
+          t=re.sub(r"targetSdkVersion\s*=\s*\d+","targetSdkVersion = 36",t)
+          v.write_text(t)
+          m=Path("android/app/src/main/AndroidManifest.xml")
+          m.write_text("\n".join(x for x in m.read_text().splitlines() if "ACCESS_LOCAL_NETWORK" not in x)+"\n")
+          p=Path("android/app/src/main/java/com/gpsfortimezero/app/TcpServerPlugin.java")
+          lines=p.read_text().splitlines()
+          lines=[x for x in lines if 'alias = "accessLocalNetwork"' not in x]
+          start=next((i for i,x in enumerate(lines) if 'if (Build.VERSION.SDK_INT >= 37 && getPermissionState("accessLocalNetwork")' in x),None)
+          if start is not None:
+              end=next((i for i in range(start,len(lines)) if lines[i].strip()=="}"),None)
+              if end is None: raise SystemExit("API 37 permission block end missing")
+              del lines[start:end+1]
+          cb=next((i for i,x in enumerate(lines) if "private void startServerLocalNetworkPermissionCallback" in x),None)
+          if cb is not None:
+              start=cb-1
+              while start>=0 and "@PermissionCallback" not in lines[start]: start-=1
+              if start<0: raise SystemExit("API 37 callback marker missing")
+              end=next((i for i in range(cb,len(lines)) if "@PermissionCallback" in lines[i]),None)
+              if end is None: raise SystemExit("Next callback marker missing")
+              del lines[start:end]
+          p.write_text("\n".join(lines)+"\n")
+          PY
+
+      - name: Fix and validate TCP and GPS JavaScript
+        working-directory: project/GPS_FOR_Time_Zero_TCP_source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          bt=chr(96)
+          a_paths=[
+              Path("android/app/src/main/assets/public/_assets/_index-B5V5pZA1.js"),
+              Path("android/app/src/main/assets/public/client/_assets/_index-B5V5pZA1.js")
+          ]
+          for p in a_paths:
+              s=p.read_text()
+              a="),"+bt+"wakeLock"+bt+"in navigator)try{"
+              if s.count(a)!=1: raise SystemExit("Startup JavaScript pattern mismatch: "+str(p))
+              s=s.replace(a,");if("+bt+"wakeLock"+bt+"in navigator)try{",1)
+              a="b.watchPosition({enableHighAccuracy:!0,timeout:25e3,maximumAge:0}"
+              b="b.watchPosition({enableHighAccuracy:!0,timeout:5e3,interval:1e3,minimumUpdateInterval:1e3,maximumAge:0}"
+              if s.count(a)!=1: raise SystemExit("GPS watch pattern mismatch: "+str(p))
+              s=s.replace(a,b,1)
+              if s.count("Date.now()-e.timestamp<=5e3")!=1: raise SystemExit("GPS age pattern mismatch")
+              s=s.replace("Date.now()-e.timestamp<=5e3","Date.now()-e.timestamp<=15e3",1)
+              p.write_text(s)
+          b_paths=[
+              Path("android/app/src/main/assets/public/_assets/app-ZUzA1wnh.js"),
+              Path("android/app/src/main/assets/public/client/_assets/app-ZUzA1wnh.js")
+          ]
+          for p in b_paths:
+              s=p.read_text()
+              a="let e=pe("+bt+"maxsea-tcp-port"+bt+",pe("+bt+"maxsea-udp-port"+bt+","+bt+"1100"+bt+"));return e==="+bt+"10110"+bt+"?"+bt+"1100"+bt+":"+bt+"10110"+bt
+              b="let e=pe("+bt+"maxsea-tcp-port"+bt+","+bt+"10110"+bt+");return e==="+bt+"1100"+bt+"?"+bt+"10110"+bt+":"+bt+"10110"+bt
+              if s.count(a)!=1: raise SystemExit("TCP port default expression mismatch: "+str(p))
+              s=s.replace(a,b,1)
+              a="let n=await x.startServer({port:e.port});H.current=e.port"
+              b="let n=await x.startServer({port:q.current.port});H.current=q.current.port"
+              if s.count(a)!=1: raise SystemExit("TCP port shadowing expression mismatch")
+              s=s.replace(a,b,1)
+              a="k(n.ipAddress?"+bt+"خادم TCP يعمل على "+bt+"+n.ipAddress+"+bt+":"+bt+"+e.port+"+bt+"، في انتظار اتصال MaxSea"+bt+":"+bt+"خادم TCP يعمل على المنفذ "+bt+"+e.port+"+bt+"، لكن لم يتم اكتشاف عنوان IP للهاتف"+bt+");"
+              b="k(n.ipAddress?"+bt+"خادم TCP يعمل على "+bt+"+n.ipAddress+"+bt+":"+bt+"+q.current.port+"+bt+"، في انتظار اتصال MaxSea"+bt+":"+bt+"خادم TCP يعمل على المنفذ "+bt+"+q.current.port+"+bt+"، لكن لم يتم اكتشاف عنوان IP للهاتف"+bt+");"
+              if s.count(a)!=1: raise SystemExit("TCP status expression mismatch")
+              s=s.replace(a,b,1)
+              p.write_text(s)
+          PY
+          node --check android/app/src/main/assets/public/_assets/_index-B5V5pZA1.js
+          node --check android/app/src/main/assets/public/client/_assets/_index-B5V5pZA1.js
+          node --check android/app/src/main/assets/public/_assets/app-ZUzA1wnh.js
+          node --check android/app/src/main/assets/public/client/_assets/app-ZUzA1wnh.js
+
+      - name: Validate independent source
+        working-directory: project/GPS_FOR_Time_Zero_TCP_source
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          for p in ["capacitor.config.json","android/app/src/main/assets/capacitor.config.json"]:
+              c=json.loads(Path(p).read_text())
+              assert c["appId"]=="com.gpsfortimezero.app"
+              assert "FlootDevAccess" not in c.get("plugins",{})
+          assert "FlootLinkRouterActivity" not in Path("android/app/src/main/AndroidManifest.xml").read_text()
+          assert "TcpServerPlugin.class" in Path("android/app/src/main/java/com/gpsfortimezero/app/MainActivity.java").read_text()
+          assert "10110" in Path("android/app/src/main/java/com/gpsfortimezero/app/TcpServerPlugin.java").read_text()
+          assert "patchedDependencies" not in json.loads(Path("package.json").read_text()).get("pnpm",{})
+          print("Independent source validation passed.")
+          PY
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android SDK 37.2
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
+      - name: Install dependencies
+        working-directory: project/GPS_FOR_Time_Zero_TCP_source
+        run: pnpm install --frozen-lockfile
+      - name: Build standalone APK
+        working-directory: project/GPS_FOR_Time_Zero_TCP_source/android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --stacktrace assembleDebug
+      - name: Upload standalone APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: GPS-FOR-Time-Zero-STANDALONE-debug-APK
+          path: project/GPS_FOR_Time_Zero_TCP_source/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Repack cleaned source and commit
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          r=Path("project/GPS_FOR_Time_Zero_TCP_source")
+          for p in list(r.rglob("node_modules")):
+              if p.is_dir(): shutil.rmtree(p,ignore_errors=True)
+          for rel in ["android/app/build","android/build","android/.gradle",".gradle"]:
+              p=r/rel
+              if p.exists() and p.is_dir(): shutil.rmtree(p,ignore_errors=True)
+          PY
+          rm -f gps-for-time-zero-tcp-source.zip
+          (cd project && zip -qr ../gps-for-time-zero-tcp-source.zip GPS_FOR_Time_Zero_TCP_source)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add gps-for-time-zero-tcp-source.zip
+          git commit -m "Clean Android source from Floot runtime integration"
+          git push origin cleanup/remove-floot
