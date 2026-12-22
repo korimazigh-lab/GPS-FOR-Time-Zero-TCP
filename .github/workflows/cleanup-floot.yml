@@ -236,8 +236,8 @@ jobs:
           ]
           for p in b_paths:
               s=p.read_text()
-              a="let e=pe("+bt+"maxsea-tcp-port"+bt+",pe("+bt+"maxsea-udp-port"+bt+","+bt+"1100"+bt+"));return e==="+bt+"10110"+bt+"?"+bt+"1100"+bt+":"+bt+"10110"+bt
-              b="let e=pe("+bt+"maxsea-tcp-port"+bt+","+bt+"10110"+bt+");return e==="+bt+"1100"+bt+"?"+bt+"10110"+bt+":"+bt+"10110"+bt
+              a="let e=pe("+bt+"maxsea-tcp-port"+bt+",pe("+bt+"maxsea-udp-port"+bt+","+bt+"1100"+bt+"));return e==="+bt+"10110"+bt+"?"+bt+"1100"+bt+":e"
+              b="let e=pe("+bt+"maxsea-tcp-port"+bt+","+bt+"10110"+bt+");return e==="+bt+"1100"+bt+"?"+bt+"10110"+bt+":e"
               if s.count(a)!=1: raise SystemExit("TCP port default expression mismatch: "+str(p))
               s=s.replace(a,b,1)
               a="let n=await x.startServer({port:e.port});H.current=e.port"
