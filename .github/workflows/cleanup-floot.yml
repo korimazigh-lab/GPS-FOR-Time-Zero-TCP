@@ -231,8 +231,8 @@ jobs:
               s=s.replace("Date.now()-e.timestamp<=5e3","Date.now()-e.timestamp<=15e3",1)
               p.write_text(s)
           b_paths=[
-              Path("android/app/src/main/assets/public/_assets/app-ZUzA1wnh.js"),
-              Path("android/app/src/main/assets/public/client/_assets/app-ZUzA1wnh.js")
+              Path("android/app/src/main/assets/public/_assets/_index-B5V5pZA1.js"),
+              Path("android/app/src/main/assets/public/client/_assets/_index-B5V5pZA1.js")
           ]
           for p in b_paths:
               s=p.read_text()
