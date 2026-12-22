@@ -30,78 +30,115 @@ jobs:
           import re
 
           root = Path("project")
-          report = [
-              "GPS FOR TimeZero — source audit",
-              "This report lists locations and line numbers only; it never prints secret values.",
-              ""
-          ]
-
           floot_pattern = re.compile(r"floot|floot\\.com|app\\.floot", re.IGNORECASE)
-          secret_name = re.compile(
-              r"(?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|password|private[_-]?key)",
+          assignment = re.compile(
+              r"""^\\s*(?:export\\s+)?([A-Za-z_][A-Za-z0-9_.-]*(?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|password|private[_-]?key)[A-Za-z0-9_.-]*)\\s*[:=]\\s*(.*?)\\s*$""",
               re.IGNORECASE
           )
+          secret_patterns = {
+              "GitHub token": re.compile(r"\\bgh[pousr]_[A-Za-z0-9]{30,}\\b"),
+              "Bearer credential": re.compile(r"(?i)\\bBearer\\s+[A-Za-z0-9._~+/=-]{20,}"),
+              "Private key block": re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+              "API-key-like value": re.compile(r"(?i)\\bsk-[A-Za-z0-9_-]{20,}\\b"),
+              "JWT-like value": re.compile(r"\\beyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\b"),
+          }
+
+          floot_files = {}
           env_files = []
-          floot_hits = []
-          credential_names = []
+          credential_settings = []
+          high_confidence_secrets = []
+          safe_context = []
           binary_skips = 0
 
           for path in sorted(root.rglob("*")):
               if not path.is_file():
                   continue
-
               rel = path.relative_to(root).as_posix()
-              base = path.name.lower()
-              if base == ".env" or base.startswith(".env."):
+              lower_name = path.name.lower()
+              if lower_name == ".env" or lower_name.startswith(".env."):
                   env_files.append(rel)
 
               try:
                   raw = path.read_bytes()
               except Exception:
                   continue
-
               if b"\\x00" in raw[:4096]:
                   binary_skips += 1
                   continue
-
               try:
-                  content = raw.decode("utf-8")
+                  data = raw.decode("utf-8")
               except UnicodeDecodeError:
-                  content = raw.decode("utf-8", errors="ignore")
+                  data = raw.decode("utf-8", errors="ignore")
 
-              for line_no, line in enumerate(content.splitlines(), 1):
+              line_hits = []
+              for line_no, line in enumerate(data.splitlines(), 1):
                   if floot_pattern.search(rel) or floot_pattern.search(line):
-                      floot_hits.append((rel, line_no if floot_pattern.search(line) else 0))
+                      if floot_pattern.search(line):
+                          line_hits.append(line_no)
 
-                  if secret_name.search(line):
-                      left = line.split("=", 1)[0].split(":", 1)[0].strip()
-                      name = re.sub(r"[^A-Za-z0-9_.-]", "", left)[:100] or "credential-like-setting"
-                      # Never include the matching line or its value in this report.
-                      credential_names.append((rel, line_no, name))
+                  # Detect only high-confidence credential formats; never print matched values.
+                  for label, pattern in secret_patterns.items():
+                      if pattern.search(line):
+                          high_confidence_secrets.append((rel, line_no, label))
 
-          report.append("Floot-related paths / references:")
-          if floot_hits:
-              for rel, line_no in floot_hits:
-                  report.append(f"  - {rel}" + (f":{line_no}" if line_no else " (path match)"))
+                  match = assignment.match(line)
+                  if match:
+                      key, value = match.group(1), match.group(2)
+                      if value and value not in ('""', "''", "null", "None"):
+                          if value.startswith(("$", "${", "process.env", "System.getenv")):
+                              state = "environment/reference-based"
+                          elif "placeholder" in value.lower() or "your_" in value.lower() or "change_me" in value.lower():
+                              state = "placeholder-looking"
+                          else:
+                              state = "non-empty literal or expression (value withheld)"
+                          credential_settings.append((rel, line_no, key, state))
+
+                  # Keep only short, non-credential context lines. Never include long bundles.
+                  if floot_pattern.search(line) and len(line.strip()) <= 240 and not assignment.match(line):
+                      if not any(p.search(line) for p in secret_patterns.values()):
+                          if path.suffix.lower() not in (".js", ".map"):
+                              safe_context.append((rel, line_no, line.strip()))
+
+              if floot_pattern.search(rel) or line_hits:
+                  floot_files[rel] = line_hits[:12]
+
+          report = [
+              "GPS FOR TimeZero — Floot / credential audit",
+              "Generated by GitHub Actions. Secret values are never printed.",
+              "",
+              "1) Files containing Floot references (line numbers capped at 12 per file):"
+          ]
+          if floot_files:
+              for rel, lines in floot_files.items():
+                  suffix = f"; lines {', '.join(map(str, lines))}" if lines else "; path name only"
+                  report.append(f"  - {rel}{suffix}")
           else:
               report.append("  - No textual Floot references found.")
 
-          report += ["", "Environment files inside source archive:"]
+          report += ["", "2) Short safe context lines (minified bundles excluded):"]
+          report.extend([f"  - {p}:{n}: {line}" for p, n, line in safe_context[:80]]
+                        if safe_context else ["  - None."])
+
+          report += ["", "3) Environment files:"]
           report.extend([f"  - {p}" for p in env_files] if env_files else ["  - None found."])
 
-          report += ["", "Credential-like setting names (values intentionally omitted):"]
-          report.extend([f"  - {p}:{n} variable={name}" for p, n, name in credential_names]
-                        if credential_names else ["  - None found by the simple name-based scan."])
+          report += ["", "4) Credential-like setting assignments (values withheld):"]
+          report.extend([f"  - {p}:{n}: {key} — {state}" for p, n, key, state in credential_settings]
+                        if credential_settings else ["  - None found by the anchored assignment scan."])
+
+          report += ["", "5) High-confidence secret patterns (values withheld):"]
+          report.extend([f"  - {p}:{n}: {label}" for p, n, label in high_confidence_secrets]
+                        if high_confidence_secrets else ["  - No matches found."])
 
           report += [
               "",
               f"Binary files skipped: {binary_skips}",
               "",
               "Interpretation:",
-              "- A Floot package namespace or generated identifier is not automatically a credential or live Floot connection.",
-              "- Do not delete references until their role is confirmed; some may be required by the app build or plugin registration."
+              "- app.floot package names, generated identifiers, service-worker names and build flags may be legacy scaffolding; they are not proof of an active Floot account or service.",
+              "- A devAccessToken identifier is not itself a credential. A non-empty literal or high-confidence token pattern needs manual review.",
+              "- This is a static source scan, not a complete security certification. Do not remove plugin/build files until their role is confirmed."
           ]
-
           Path("floot-audit-report.txt").write_text("\\n".join(report) + "\\n", encoding="utf-8")
           print("\\n".join(report))
           PY
